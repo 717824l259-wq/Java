@@ -1,0 +1,435 @@
+package assingment;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.stream.Collectors;
+
+enum SeatStatus { AVAILABLE, HELD, BOOKED }
+enum BookingState { HELD, CONFIRMED, CANCELLED, REFUNDED }
+
+abstract class Seat {
+    private final String seatNo;
+    private final String section;
+    private final String type; 
+    private double basePrice;
+    private SeatStatus status = SeatStatus.AVAILABLE;
+
+    public Seat(String seatNo, String section, String type, double basePrice) {
+        this.seatNo = seatNo;
+        this.section = section;
+        this.type = type;
+        this.basePrice = basePrice;
+    }
+
+    public SeatStatus getStatus() { return status; }
+    void setStatus(SeatStatus status) { this.status = status; }
+
+    public String getSeatNo() { return seatNo; }
+    public String getSection() { return section; }
+    public String getType() { return type; }
+    public double getBasePrice() { return basePrice; }
+    public void setBasePrice(double price) { this.basePrice = price; }
+
+    public abstract double price();
+
+    public String display() {
+        return String.format("%s-%s [%s] ₹%.2f (%s)", section, seatNo, type, price(), status);
+    }
+}
+
+class RegularSeat extends Seat {
+    public RegularSeat(String seatNo, String section, double basePrice) {
+        super(seatNo, section, "Regular", basePrice);
+    }
+    @Override
+    public double price() { return getBasePrice(); }
+    @Override
+    public String display() { return "REG " + super.display(); }
+}
+
+class VIPSeat extends Seat {
+    public VIPSeat(String seatNo, String section, double basePrice) {
+      
+  super(seatNo, section, "VIP", basePrice);
+    }
+ 
+    @Override
+    public double price() { return getBasePrice() * 1.5; }
+    @Override
+    public String display() { return "VIP " + super.display(); }
+}
+
+
+class Event {
+    private final String eventId;
+    private String name;
+    private LocalDate date;
+    private String venue;
+    private final Map<String, Seat> seatMap = new LinkedHashMap<>(); 
+
+    public Event(String eventId, String name, LocalDate date, String venue) {
+        this.eventId = eventId;
+        this.name = name;
+        this.date = date;
+        this.venue = venue;
+    }
+
+    public String getEventId() { return eventId; }
+    public String getName() { return name; }
+    public LocalDate getDate() { return date; }
+    public String getVenue() { return venue; }
+
+    public void setName(String name) { this.name = name; }
+    public void setDate(LocalDate date) { this.date = date; }
+    public void setVenue(String venue) { this.venue = venue; }
+
+    public void addSeat(Seat seat) {
+        seatMap.put(key(seat.getSection(), seat.getSeatNo()), seat);
+    }
+
+    public Optional<Seat> getSeat(String section, String seatNo) {
+        return Optional.ofNullable(seatMap.get(key(section, seatNo)));
+    }
+
+    public Collection<Seat> allSeats() { return seatMap.values(); }
+
+    public long countByStatus(SeatStatus status) {
+        return seatMap.values().stream().filter(s -> s.getStatus() == status).count();
+    }
+
+    public double occupancyPercent() {
+        if (seatMap.isEmpty()) return 0.0;
+        long booked = seatMap.values().stream().filter(s -> s.getStatus() == SeatStatus.BOOKED).count();
+        return (booked * 100.0) / seatMap.size();
+    }
+
+    public List<Seat> listAvailable() {
+        return seatMap.values().stream().filter(s -> s.getStatus() == SeatStatus.AVAILABLE).collect(Collectors.toList());
+
+    }
+
+    private String key(String section, String seatNo) { return section + "-" + seatNo; }
+
+    @Override
+    public String toString() {
+        return String.format("%s | %s | %s | %s", eventId, name, date.format(DateTimeFormatter.ISO_DATE), venue);
+    }
+}
+
+
+class Booking {
+    private final String bookingId;
+    private final String eventId;
+    private final List<String> seatKeys; 
+    private final Buyer buyer;
+    private double amount;
+    private BookingState state;
+
+    public Booking(String bookingId, String eventId, List<String> seatKeys, Buyer buyer, double amount, BookingState state) {
+        this.bookingId = bookingId;
+        this.eventId = eventId;
+        this.seatKeys = new ArrayList<>(seatKeys);
+        this.buyer = buyer;
+        this.amount = amount;
+        this.state = state;
+
+    }
+
+    public String getBookingId() { return bookingId; }
+    public String getEventId() { return eventId; }
+    public List<String> getSeatKeys() { return Collections.unmodifiableList(seatKeys); }
+    public Buyer getBuyer() { return buyer; }
+    public double getAmount() { return amount; }
+    public BookingState getState() { return state; }
+    public void setState(BookingState state) { this.state = state; }
+    public void setAmount(double amount) { this.amount = amount; }
+
+    public String receipt(Event event) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("===== TICKET RECEIPT =====\n");
+        sb.append("Booking ID : ").append(bookingId).append("\n");
+        sb.append("Buyer      : ").append(buyer.getName()).append(" (").append(buyer.getPhone()).append(")\n");
+        sb.append("Event      : ").append(event.getName()).append("\n");
+        sb.append("Date/Venue : ").append(event.getDate()).append(" @ ").append(event.getVenue()).append("\n");
+        sb.append("Seats      : ").append(String.join(", ", seatKeys)).append("\n");
+        sb.append("Amount     : ₹").append(String.format("%.2f", amount)).append("\n");
+        sb.append("State      : ").append(state).append("\n");
+        sb.append("==========================\n");
+        return sb.toString();
+    }
+}
+
+class TicketingService {
+    private final Map<String, Event> events = new LinkedHashMap<>();
+    private final Map<String, Booking> bookings = new LinkedHashMap<>();
+    private int bookingSeq = 1;
+
+    public void addEvent(Event e) { events.put(e.getEventId(), e); }
+
+    public Optional<Event> getEvent(String eventId) { return Optional.ofNullable(events.get(eventId)); }
+
+    public List<Event> searchEvents(String keyword) { 
+        String k = keyword.toLowerCase();
+        return events.values().stream()
+                .filter(e -> e.getName().toLowerCase().contains(k) || e.getVenue().toLowerCase().contains(k))
+                .collect(Collectors.toList());
+    }
+
+    public List<Seat> findSeats(String eventId, int count) {
+        Event e = requireEvent(eventId);
+        return e.listAvailable().stream().limit(count).collect(Collectors.toList());
+    }
+
+    public List<Seat> findSeats(String eventId, String section, String type, int count) {
+        Event e = requireEvent(eventId);
+        return e.listAvailable().stream()
+                .filter(s -> (section == null || s.getSection().equalsIgnoreCase(section)))
+
+                .filter(s -> (type == null || s.getType().equalsIgnoreCase(type)))
+                .limit(count)
+                .collect(Collectors.toList());
+    }
+
+    public Booking holdSeats(String eventId, List<Seat> seats, Buyer buyer) {
+        Event e = requireEvent(eventId);
+        for (Seat s : seats) {
+            ensureStatus(s, SeatStatus.AVAILABLE, "Seat not available: " + s.display());
+            s.setStatus(SeatStatus.HELD);
+        }
+        double amount = seats.stream().mapToDouble(Seat::price).sum();
+        String bookingId = "B" + (bookingSeq++);
+        List<String> keys = seats.stream().map(s -> s.getSection() + "-" + s.getSeatNo()).collect(Collectors.toList());
+        Booking b = new Booking(bookingId, eventId, keys, buyer, amount, BookingState.HELD);
+        bookings.put(bookingId, b);
+        return b;
+    }
+
+    public void confirm(String bookingId) {
+        Booking b = requireBooking(bookingId);
+        Event e = requireEvent(b.getEventId());
+        if (b.getState() != BookingState.HELD) throw new IllegalStateException("Only HELD bookings can be confirmed.");
+        for (String key : b.getSeatKeys()) {
+            Seat seat = seatByKey(e, key);
+            ensureStatus(seat, SeatStatus.HELD, "Seat not held: " + key);
+            seat.setStatus(SeatStatus.BOOKED);
+        }
+        b.setState(BookingState.CONFIRMED);
+    }
+
+    public void cancel(String bookingId) {
+        Booking b = requireBooking(bookingId);
+        Event e = requireEvent(b.getEventId());
+
+        if (b.getState() == BookingState.CANCELLED || b.getState() == BookingState.REFUNDED) {
+            throw new IllegalStateException("Booking already cancelled/refunded.");
+        }
+        for (String key : b.getSeatKeys()) {
+            Seat seat = seatByKey(e, key);
+            if (seat.getStatus() == SeatStatus.BOOKED || seat.getStatus() == SeatStatus.HELD) {
+                seat.setStatus(SeatStatus.AVAILABLE);
+            }
+        }
+        b.setState(BookingState.REFUNDED);
+    }
+    public double totalRevenueForEvent(String eventId) {
+        return bookings.values().stream()
+                .filter(b -> b.getEventId().equals(eventId) && b.getState() == BookingState.CONFIRMED)
+                .mapToDouble(Booking::getAmount)
+                .sum();
+    }
+
+    private Event requireEvent(String id) {
+        return getEvent(id).orElseThrow(() -> new NoSuchElementException("Event not found: " + id));
+    }
+
+    private Booking requireBooking(String id) {
+        Booking b = bookings.get(id);
+        if (b == null) throw new NoSuchElementException("Booking not found: " + id);
+        return b;
+    }
+    private void ensureStatus(Seat s, SeatStatus expected, String msg) {
+        if (s.getStatus() != expected) throw new IllegalStateException(msg);
+    }
+    private Seat seatByKey(Event e, String key) {
+        String[] parts = key.split("-", 2);
+        return e.getSeat(parts[0], parts[1]).orElseThrow(() -> new NoSuchElementException("Seat not found: " + key));
+    }
+
+    public void printEventSummary(String eventId) {
+        Event e = requireEvent(eventId);
+        System.out.println("\n=== Event Summary ===");
+        System.out.println(e);
+        System.out.printf("Seats: total=%d, available=%d, held=%d, booked=%d%n",
+                e.allSeats().size(),
+                e.countByStatus(SeatStatus.AVAILABLE),
+                e.countByStatus(SeatStatus.HELD),
+                e.countByStatus(SeatStatus.BOOKED));
+        System.out.printf("Occupancy: %.2f%%%n", e.occupancyPercent());
+        System.out.printf("Revenue  : ₹%.2f%n", totalRevenueForEvent(eventId));
+        System.out.println("=====================\n");
+    }
+}
+
+public class TicketAppMain {
+    private static final Scanner sc = new Scanner(System.in);
+    private static final TicketingService service = new TicketingService();
+
+    public static void main(String[] args) {
+        seedSampleData();
+
+        while (true) {
+            System.out.println("\n==== Event Ticketing ====");
+            System.out.println("1. List Events");
+            System.out.println("2. Search Events");
+            System.out.println("3. Show Seats (Available)");
+            System.out.println("4. Find & Hold Seats");
+            System.out.println("5. Confirm Booking");
+            System.out.println("6. Cancel/Refund Booking");
+            System.out.println("7. Print Receipt");
+            System.out.println("8. Event Summary");
+            System.out.println("9. Exit");
+            System.out.print("Choose: ");
+            String ch = sc.nextLine().trim();
+            try {
+                switch (ch) {
+                    case "1" -> listEvents();
+                    case "2" -> searchEvents();
+                    case "3" -> showAvailableSeats();
+                    case "4" -> holdSeatsFlow();
+                    case "5" -> confirmFlow();
+                    case "6" -> cancelFlow();
+                    case "7" -> printReceiptFlow();
+                    case "8" -> summaryFlow();
+                    case "9" -> { System.out.println("Goodbye!"); return; }
+                    default -> System.out.println("Invalid choice.");
+                }
+            } catch (Exception ex) {
+                System.out.println("Error: " + ex.getMessage());
+            }
+        }
+    }
+
+    private static void listEvents() {
+        System.out.println("\nEvents:");
+        service.searchEvents("").forEach(e -> System.out.println("  " + e));
+    }
+
+    private static void searchEvents() {
+        System.out.print("Keyword: ");
+        String k = sc.nextLine();
+        List<Event> results = service.searchEvents(k);
+        if (results.isEmpty()) System.out.println("No events found.");
+        else results.forEach(e -> System.out.println("  " + e));
+    }
+
+    private static void showAvailableSeats() {
+        Event e = chooseEvent();
+        System.out.println("Available seats:");
+        e.listAvailable().forEach(s -> System.out.println("  " + s.display()));
+        System.out.printf("Total available: %d%n", e.listAvailable().size());
+    }
+
+    private static void holdSeatsFlow() {
+        Event e = chooseEvent();
+        System.out.print("Count: ");
+        int count = Integer.parseInt(sc.nextLine());
+
+        System.out.print("Filter section (or blank): ");
+        String section = blankToNull(sc.nextLine());
+
+        System.out.print("Filter type Regular/VIP (or blank): ");
+        String type = blankToNull(sc.nextLine());
+
+        List<Seat> seats = (section == null && type == null)
+                ? service.findSeats(e.getEventId(), count)
+                : service.findSeats(e.getEventId(), section, type, count);
+
+        if (seats.size() < count) {
+            System.out.println("Only " + seats.size() + " seats available with filter.");
+            if (seats.isEmpty()) return;
+        }
+
+        System.out.println("Holding seats:");
+        seats.forEach(s -> System.out.println("  " + s.display()));
+        System.out.print("Buyer name: ");
+        String name = sc.nextLine();
+        System.out.print("Buyer phone: ");
+        String phone = sc.nextLine();
+
+        Booking b = service.holdSeats(e.getEventId(), seats, new Buyer(name, phone));
+        System.out.println("Held booking ID: " + b.getBookingId() + " | Amount ₹" + String.format("%.2f", b.getAmount()));
+    }
+
+                          private static void confirmFlow() {
+        System.out.print("Booking ID: ");
+        String id = sc.nextLine();
+        service.confirm(id);
+        System.out.println("Booking confirmed: " + id);
+    }
+
+    private static void cancelFlow() {
+        System.out.print("Booking ID: ");
+        String id = sc.nextLine();
+        service.cancel(id);
+        System.out.println("Booking cancelled & refunded: " + id);
+    }
+    private static void printReceiptFlow() {
+        System.out.print("Booking ID: ");
+        String id = sc.nextLine();
+        Booking b = getBooking(id);
+        Event e = getEvent(b.getEventId());
+        System.out.println(b.receipt(e));
+    }
+
+    private static void summaryFlow() {
+        Event e = chooseEvent();
+        service.printEventSummary(e.getEventId());
+    }
+    private static Event chooseEvent() {
+        System.out.print("Enter Event ID: ");
+        String id = sc.nextLine();
+        return getEvent(id);
+    }
+
+    private static Event getEvent(String id) {
+        return service.getEvent(id).orElseThrow(() -> new NoSuchElementException("Event not found."));
+    }
+
+    private static Booking getBooking(String id) {
+        throwIfNull(id, "Booking ID required.");
+        try {
+            java.lang.reflect.Field f = TicketingService.class.getDeclaredField("bookings");
+            f.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            Map<String, Booking> map = (Map<String, Booking>) f.get(service);
+            Booking b = map.get(id);
+            if (b == null) throw new NoSuchElementException("Booking not found.");
+            return b;
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+    private static void throwIfNull(String s, String msg) { if (s == null || s.isBlank()) throw new IllegalArgumentException(msg); }
+    private static void seedSampleData() {
+        Event e1 = new Event("E100", "Rock Night", LocalDate.now().plusDays(10), "City Arena");
+        Event e2 = new Event("E200", "Classical Evening", LocalDate.now().plusDays(20), "Symphony Hall");
+
+        createSeats(e1, "A", 1, 10, 500, false);
+        createSeats(e1, "A", 11, 15, 700, true);
+
+        createSeats(e2, "B", 1, 8, 400, false);
+        createSeats(e2, "B", 9, 12, 650, true);
+
+        service.addEvent(e1);
+        service.addEvent(e2);
+    }
+
+    private static void createSeats(Event e, String section, int start, int end, double basePrice, boolean vip) {
+        for (int i = start; i <= end; i++) {
+            if (vip) e.addSeat(new VIPSeat(String.valueOf(i), section, basePrice));
+            else e.addSeat(new RegularSeat(String.valueOf(i), section, basePrice));
+        } 
+ }
+}
